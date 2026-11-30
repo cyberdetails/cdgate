@@ -170,4 +170,8 @@ in the `CD_API_KEY` environment variable for a higher limit.
 - Full reference (every input, policy details, API, accuracy):
   [docs/reference.md](docs/reference.md)
 - Try it in the browser: <https://cyberdetails.org/sca/check>
+- Findings that CyberDetails holds link to their CVE page and its evidence,
+  for example [CVE-2021-44228](https://cyberdetails.org/cve/CVE-2021-44228)
+  (Log4Shell) or [CVE-2024-3094](https://cyberdetails.org/cve/CVE-2024-3094)
+  (the xz backdoor).
 - License: [Apache-2.0](LICENSE)

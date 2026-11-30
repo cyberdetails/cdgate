@@ -61,13 +61,9 @@ cdgate sbom bom.cdx.json                  # CycloneDX JSON or SPDX (JSON, tag-va
 ```
 
 **Just trying it?** [cyberdetails.org/sca/check](https://cyberdetails.org/sca/check)
-reads a Trivy or Grype report, a CycloneDX or SPDX JSON SBOM, or a JSON
-lockfile (`package-lock.json`, `npm-shrinkwrap.json`, `Pipfile.lock`,
-`composer.lock`, `packages.lock.json`) in your browser: a report sends only
-its CVE identifiers, an SBOM or lockfile only the ecosystem, name and version
-of each language package. Operating-system packages in an SBOM are counted
-and left to `cdgate sbom`, so such a result reads INCOMPLETE. It also checks a
-pasted CVE list or a few packages.
+checks a pasted CVE list or a few packages you type in. It sends only the CVE
+identifiers, or the ecosystem, name and version of each package. Reports,
+SBOMs and lockfiles are for the command-line tools above.
 
 **Both.** They answer different questions and can run side by side: your
 scanner and `cdgate scan` each decide which versions are affected; the gate
@@ -281,6 +277,13 @@ FIX PLAN — 3 upgrade(s) clear all 3 blocked CVE(s)
   run: apt-get update && apt-get install -y --only-upgrade libc-bin libc6 libnghttp2-14 libwebp6
 RESULT: FAIL (4 blocked)
 ```
+
+A CVE that CyberDetails holds links to its page there, which shows the
+evidence behind the verdict. Open the one above,
+[CVE-2023-4911](https://cyberdetails.org/cve/CVE-2023-4911) (glibc "Looney
+Tunables", in CISA KEV), or other well-known cases such as
+[CVE-2021-44228](https://cyberdetails.org/cve/CVE-2021-44228) (Log4Shell) and
+[CVE-2024-3094](https://cyberdetails.org/cve/CVE-2024-3094) (the xz backdoor).
 
 ### How a signal is attributed
 

@@ -171,4 +171,8 @@ sınır için ücretsiz anahtarınızı `CD_API_KEY` ortam değişkenine koyun.
 - Tam başvuru belgesi (İngilizce; bütün girdiler, kural ayrıntıları, API,
   doğruluk): [docs/reference.md](docs/reference.md)
 - Tarayıcıda deneyin: <https://cyberdetails.org/sca/check>
+- CyberDetails arşivindeki bulgular, kanıtı gösteren CVE sayfasına bağlanır;
+  örneğin [CVE-2021-44228](https://cyberdetails.org/cve/CVE-2021-44228)
+  (Log4Shell) ya da [CVE-2024-3094](https://cyberdetails.org/cve/CVE-2024-3094)
+  (xz arka kapısı).
 - Lisans: [Apache-2.0](LICENSE)
