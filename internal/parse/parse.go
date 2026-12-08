@@ -69,6 +69,7 @@ var byName = map[string]Kind{
 	"yarn.lock":                   {"yarn.lock", "npm", parseYarnLock},
 	"pnpm-lock.yaml":              {"pnpm-lock.yaml", "npm", parsePnpmLock},
 	"requirements.txt":            {"requirements.txt", "PyPI", parseRequirements},
+	"requirements.lock":           {"requirements.lock", "PyPI", parseRequirements}, // rye, `uv pip compile -o`
 	"Pipfile.lock":                {"Pipfile.lock", "PyPI", parsePipfileLock},
 	"poetry.lock":                 {"poetry.lock", "PyPI", parsePoetryLock},
 	"go.mod":                      {"go.mod", "Go", parseGoMod},

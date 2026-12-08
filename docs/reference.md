@@ -133,7 +133,7 @@ On the server:
 | Ecosystem | Files |
 |---|---|
 | npm | `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml` |
-| PyPI | `requirements.txt` (pinned `==` / `===` lines only), `Pipfile.lock`, `poetry.lock` |
+| PyPI | `requirements.txt` and `requirements.lock` (rye, `uv pip compile`; pinned `==` / `===` lines only), `Pipfile.lock`, `poetry.lock` |
 | Go | `go.mod` |
 | crates.io | `Cargo.lock` |
 | Packagist | `composer.lock` |
