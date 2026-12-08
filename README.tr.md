@@ -153,6 +153,37 @@ cdgate scan . --block-at high
 | `high` | yukarıdakiler ve yüksek riskliler (yüksek puan, yüksek EPSS, hazır exploit modülü) |
 | `never` | hiçbir şey: yalnızca rapor |
 
+## İncelediğim bir açığı nasıl kabul ederim?
+
+Bazı açıklar bugün düzeltilemez (henüz yamalı sürüm yoktur) ya da sizi
+etkilemez (açıklı fonksiyon hiç çağrılmıyordur). Bunları cdgate'i çalıştırdığınız
+klasördeki `.cdgateignore` dosyasına gerekçesiyle ve isterseniz bitiş tarihiyle
+yazın:
+
+```
+# kimlik         paketle sınırla (isteğe bağlı)   gerekçe (zorunlu)                          bitiş (isteğe bağlı)
+CVE-2021-23337   package=lodash   reason="template() never receives user input"   expires=2027-03-31
+```
+
+![istisna dosyası ve uyarı modu ile cdgate](docs/img/exceptions.png)
+
+- Açık artık build'i durdurmaz ama rapordan kaybolmaz: `ACCEPTED` bölümünde
+  gerekçesi ve bitiş tarihiyle görünür.
+- Bitiş tarihi geçince istisna kendiliğinden düşer ve cdgate açığın yeniden
+  sayıldığını yazar. Hiçbir açığa uymayan satırlar da raporlanır.
+- Gerekçesiz ya da bozuk bir satır taramayı durdurur (exit 2).
+- Başka bir dosya için: `--ignore-file yol/dosya`.
+
+### Build'i durdurmadan yalnızca uyarı
+
+```sh
+cdgate scan . --mode warn
+```
+
+`--mode warn` aynı raporu basar, `RESULT: WARN` ile ve exit 0 ile biter.
+Yeni eklenen bir kapı, build'i durdurmaya başlamadan önce bir süre böyle
+izlenebilir. Çalışamayan bir tarama yine exit 2 verir.
+
 ## Bilgisayarınızdan ne çıkar?
 
 - `scan`, `sbom`: her paketin ekosistemi, adı ve sürümü.

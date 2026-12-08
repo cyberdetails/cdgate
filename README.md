@@ -152,6 +152,37 @@ cdgate scan . --block-at high
 | `high` | the above, plus high-risk ones (high score, high EPSS, public exploit module) |
 | `never` | nothing: report only |
 
+## Accept a finding you have reviewed
+
+Some findings cannot be fixed today (no patched version yet) or do not apply
+(the vulnerable function is never called). Write them in `.cdgateignore` in
+the directory you run cdgate from, with the reason and, if you want, an
+expiry date:
+
+```
+# id             limit to a package (optional)   reason (required)                         expiry (optional)
+CVE-2021-23337   package=lodash   reason="template() never receives user input"   expires=2027-03-31
+```
+
+![cdgate with an exceptions file and warn mode](docs/img/exceptions.png)
+
+- The finding stops failing the build but stays in the report, under
+  `ACCEPTED`, with its reason and expiry.
+- After the expiry date the exception stops applying by itself, and cdgate
+  says the finding counts again. Lines that match nothing are reported too.
+- A line without a reason, or any malformed line, stops the scan (exit 2).
+- Another file: `--ignore-file path/to/file`.
+
+### Report without failing the build
+
+```sh
+cdgate scan . --mode warn
+```
+
+`--mode warn` prints the same report and ends with `RESULT: WARN` and exit 0,
+so a new gate can be watched for a while before it is allowed to fail builds.
+A scan that could not run still exits 2.
+
 ## What leaves your machine
 
 - `scan`, `sbom`: ecosystem, package name and version of each package.

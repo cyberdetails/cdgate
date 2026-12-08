@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cyberdetails/cdgate/internal/ignore"
 	"github.com/cyberdetails/cdgate/internal/model"
 )
 
@@ -119,6 +120,9 @@ type Finding struct {
 	Summary      *string         `json:"summary"`
 	// VendorStatus (Red Hat): fixed, affected, will_not_fix, ...
 	VendorStatus *string `json:"vendor_status"`
+	// Accepted is set locally by an exception file; a value in the server's
+	// answer is discarded (report.ApplyIgnore clears it).
+	Accepted *ignore.Accepted `json:"accepted,omitempty"`
 }
 
 type Mitigation struct {

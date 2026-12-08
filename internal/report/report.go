@@ -11,8 +11,10 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/cyberdetails/cdgate/internal/api"
+	"github.com/cyberdetails/cdgate/internal/ignore"
 	"github.com/cyberdetails/cdgate/internal/model"
 	"github.com/cyberdetails/cdgate/internal/sanitize"
 	"github.com/cyberdetails/cdgate/internal/scan"
@@ -103,6 +105,39 @@ func NotChecked(rows []Row) []Row {
 // Incomplete is the number of packages that were found but not checked.
 func Incomplete(res *scan.Result, rows []Row) int { return len(res.Unchecked) + len(NotChecked(rows)) }
 
+// Policy is how the result is judged beyond the server's answer: the team's
+// exceptions and the mode ("block" fails the build on a blocked finding,
+// "warn" reports it and passes).
+type Policy struct {
+	Ignore *ignore.List
+	Mode   string
+	Today  time.Time
+}
+
+// ApplyIgnore marks findings an active exception accepts: they stop counting
+// as blocked and carry the exception, so the report still shows them. It
+// returns the number of accepted findings. It is called even without a file:
+// "accepted" is local state, and one sent by the server is discarded.
+func ApplyIgnore(rows []Row, l *ignore.List, today time.Time) int {
+	n := 0
+	for i := range rows {
+		for j := range rows[i].Result.Findings {
+			f := &rows[i].Result.Findings[j]
+			f.Accepted = nil
+			if l == nil {
+				continue
+			}
+			ids := append(append([]string{f.ID}, f.Aliases...), f.CVEs...)
+			if r := l.Match(ids, rows[i].Package.Name, today); r != nil {
+				f.Accepted = r.Accepted()
+				f.Blocked = false
+				n++
+			}
+		}
+	}
+	return n
+}
+
 var urgencyLabel = map[string]string{
 	"malicious_package": "malicious package", "known_exploited": "known exploited",
 	"high": "high", "standard": "standard", "not_in_database": "not in archive",
@@ -115,8 +150,13 @@ var formatName = map[string]string{
 
 const maxReview = 10
 
-// Text writes the human report.
+// Text writes the human report with no exceptions in block mode.
 func Text(w io.Writer, version, base, blockAt string, res *scan.Result, rows []Row) {
+	TextWith(w, version, base, blockAt, res, rows, Policy{Mode: "block"})
+}
+
+// TextWith writes the human report under a policy.
+func TextWith(w io.Writer, version, base, blockAt string, res *scan.Result, rows []Row, pol Policy) {
 	t := func(s string, n int) string { return sanitize.Text(s, n) }
 	counts := map[string]int{}
 	unverified := 0
@@ -142,6 +182,12 @@ func Text(w io.Writer, version, base, blockAt string, res *scan.Result, rows []R
 		version, what, len(rows), len(res.Files), blockAt)
 	if res.OS != nil {
 		fmt.Fprintf(w, "  operating system: %s %s\n", t(res.OS.Family, 20), t(res.OS.Name, 40))
+	}
+	if pol.Ignore != nil {
+		fmt.Fprintf(w, "  exceptions: %s (%d)\n", t(pol.Ignore.Path, 200), len(pol.Ignore.Rules))
+	}
+	if pol.Mode == "warn" {
+		fmt.Fprintln(w, "  mode: warn (blocked findings are reported; the build is not failed)")
 	}
 	for _, f := range res.Files {
 		line := fmt.Sprintf("  %s (%s, %d)", t(f.Path, 200), f.Ecosystem, f.Packages)
@@ -272,14 +318,22 @@ func Text(w io.Writer, version, base, blockAt string, res *scan.Result, rows []R
 					fmt.Fprintf(w, "        - %s\n", t(wa, 110))
 				}
 			}
+			if a := it.f.Accepted; a != nil {
+				until := "no expiry date"
+				if a.Expires != "" {
+					until = "until " + a.Expires
+				}
+				fmt.Fprintf(w, "      accepted (%s, %s): %s\n", until, t(a.Source, 120), t(a.Reason, 300))
+			}
 			fmt.Fprintf(w, "      in %s\n", t(strings.Join(it.r.Sources, ", "), 200))
 		}
 		fmt.Fprintln(w)
 	}
 	section("BLOCKED", func(f api.Finding) bool { return f.Blocked }, 0)
 	section("REVIEW", func(f api.Finding) bool {
-		return !f.Blocked && f.Match == "affected" && (f.Urgency == "known_exploited" || f.Urgency == "high")
+		return !f.Blocked && f.Accepted == nil && f.Match == "affected" && (f.Urgency == "known_exploited" || f.Urgency == "high")
 	}, maxReview)
+	section("ACCEPTED (exceptions file)", func(f api.Finding) bool { return f.Accepted != nil }, 0)
 
 	// Upgrade plan: server-computed targets, blocked packages first.
 	type plan struct {
@@ -336,9 +390,14 @@ func Text(w io.Writer, version, base, blockAt string, res *scan.Result, rows []R
 				t(r.Package.Name, 60), t(r.Package.Version, 40), r.Result.FindingsTotal, len(r.Result.Findings))
 		}
 	}
+	for _, n := range pol.Ignore.Notes(pol.Today) {
+		fmt.Fprintln(w, t(n, 400))
+	}
 	fmt.Fprintln(w, "Only ecosystem, package name and version (for RPM packages also the architecture; for Red Hat "+
 		"also the image's content sets and container NVR) were sent to CyberDetails.")
 	switch b := Blocked(rows); {
+	case b > 0 && pol.Mode == "warn":
+		fmt.Fprintf(w, "RESULT: WARN (%d would block; --mode warn)\n", b)
 	case b > 0:
 		fmt.Fprintf(w, "RESULT: FAIL (%d blocked)\n", b)
 	case Incomplete(res, rows) > 0:

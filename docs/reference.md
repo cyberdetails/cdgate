@@ -226,6 +226,34 @@ A broken network or a coverage gap must not turn a build green, so neither
 returns 0. To let the build continue when only the tool itself fails:
 `cdgate scan . || [ $? -eq 2 ]`.
 
+### Exceptions and warn mode
+
+Some findings are reviewed and accepted: no fix exists yet, or the vulnerable
+code path is not used. List them in `.cdgateignore` in the working directory
+(or name another file with `--ignore-file`), one per line:
+
+```
+# id                 reason (required)                                       expiry (optional)
+CVE-2026-11856  reason="Debian ships no fix; we never use Digest auth"   expires=2027-01-03
+CVE-2021-23337  package=lodash  reason="template() never gets user input"
+```
+
+- The identifier is a CVE or an advisory id (GHSA, PYSEC, ...). `package=`
+  limits the exception to one package name.
+- An accepted finding no longer fails the build, but it is **not hidden**: the
+  report lists it under `ACCEPTED` with its reason, and `--json-out` carries it
+  as `accepted`.
+- `expires=YYYY-MM-DD` holds through that day (UTC). After it the exception
+  stops applying by itself and the report says the finding counts again.
+  Exceptions that match nothing are reported too, so the file stays clean.
+- A malformed line stops the run with exit 2 and the line number: a typo must
+  neither accept the wrong finding nor silently accept nothing. `cdgate scan`,
+  `image`, `rootfs` and `sbom` apply the file; `cdgate gate` does not yet.
+
+`--mode warn` reports blocked findings exactly as `block` does but exits 0
+with `RESULT: WARN`, for a new gate that should be watched before it fails
+builds. A scan that did not run is still exit 2.
+
 ## When the build fails
 
 **Fix plan.** For each package: `upgrade_to`, the smallest version that clears
@@ -487,6 +515,8 @@ checked.
 
 ## Changelog
 
+- **Unreleased.** `.cdgateignore` exceptions (reason required, optional expiry and
+  package) and `--mode warn` for `scan`, `image`, `rootfs` and `sbom`.
 - **cdgate 0.1.0, gate 0.2.0 (2026-11-19, preview; hosted API live).** Online package query
   (`/sca/query`), `cdgate` with `scan`, `image`, `rootfs`, `sbom` and `gate`;
   fix plan, detection queries and workarounds in the gate; free API keys.

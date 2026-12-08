@@ -21,9 +21,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/cyberdetails/cdgate/internal/api"
 	"github.com/cyberdetails/cdgate/internal/gate"
+	"github.com/cyberdetails/cdgate/internal/ignore"
 	"github.com/cyberdetails/cdgate/internal/image"
 	"github.com/cyberdetails/cdgate/internal/langpkg"
 	"github.com/cyberdetails/cdgate/internal/model"
@@ -64,6 +66,10 @@ Flags for scan:
   --json-out FILE        write the merged result as JSON
   --api URL              API base (default %s; https, plain http only for localhost)
   --quiet                print only the result line
+  --mode block|warn      block (default) fails the build on a blocked finding; warn reports
+                         it and exits 0 (a scan that did not run is still exit 2)
+  --ignore-file FILE     accepted findings, each with a reason and an optional expiry
+                         (default: .cdgateignore in the working directory, if present)
 Flags for gate: --block-at, --block-unknown (CVEs not in the archive), --json-out,
   --api, --quiet (same meaning as for scan)
 Environment:
@@ -106,6 +112,13 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 		usage(stderr)
 		return report.ExitError
 	}
+}
+
+func ignoreName(l *ignore.List) string {
+	if l == nil {
+		return ""
+	}
+	return l.Path
 }
 
 func fail(stderr io.Writer, err error) int {
@@ -336,6 +349,8 @@ func runScanLike(args []string, stdout, stderr io.Writer, ad string) int {
 	jsonOut := fs.String("json-out", "", "")
 	apiBase := fs.String("api", api.DefaultBase, "")
 	quiet := fs.Bool("quiet", false, "")
+	ignoreFile := fs.String("ignore-file", "", "")
+	mode := fs.String("mode", "block", "")
 	paths, err := parseArgs(fs, args)
 	if err != nil {
 		return report.ExitError
@@ -347,6 +362,22 @@ func runScanLike(args []string, stdout, stderr io.Writer, ad string) int {
 	if !validBlockAt(*blockAt, stderr) {
 		return report.ExitError
 	}
+	if *mode != "block" && *mode != "warn" {
+		fmt.Fprintf(stderr, "cdgate: --mode must be block or warn, not %q\n", *mode)
+		return report.ExitError
+	}
+	// The default file is optional; a file named with --ignore-file must exist.
+	// A malformed file stops the run: it must neither accept the wrong finding
+	// nor silently accept nothing.
+	ignPath, explicit := ignore.DefaultFile, false
+	if *ignoreFile != "" {
+		ignPath, explicit = *ignoreFile, true
+	}
+	ign, err := ignore.Load(ignPath, explicit)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	today := time.Now().UTC()
 
 	var res *scan.Result
 	var err2 error
@@ -401,8 +432,11 @@ func runScanLike(args []string, stdout, stderr io.Writer, ad string) int {
 		}
 		rows = report.Join(res.Packages, results)
 	}
+	report.ApplyIgnore(rows, ign, today)
 	decision := "pass"
 	switch {
+	case report.Blocked(rows) > 0 && *mode == "warn":
+		decision = "warn"
 	case report.Blocked(rows) > 0:
 		decision = "fail"
 	case report.Incomplete(res, rows) > 0:
@@ -412,14 +446,16 @@ func runScanLike(args []string, stdout, stderr io.Writer, ad string) int {
 		out := struct {
 			Tool         string          `json:"tool"`
 			BlockAt      string          `json:"block_at"`
+			Mode         string          `json:"mode"`
 			Decision     string          `json:"decision"`
+			Exceptions   string          `json:"exceptions_file,omitempty"`
 			Files        []scan.File     `json:"files"`
 			Unsupported  []scan.File     `json:"unsupported"`
 			Truncated    bool            `json:"truncated"`
 			Packages     []report.Row    `json:"packages"`
 			Unchecked    []model.Package `json:"unchecked_packages,omitempty"`
 			LocalNotSent int             `json:"local_projects_not_sent,omitempty"`
-		}{"cdgate " + version, *blockAt, decision, res.Files, res.Unsupported, res.Truncated, rows, res.Unchecked, res.LocalNotSent}
+		}{"cdgate " + version, *blockAt, *mode, decision, ignoreName(ign), res.Files, res.Unsupported, res.Truncated, rows, res.Unchecked, res.LocalNotSent}
 		if err := writeJSON(*jsonOut, out); err != nil {
 			return fail(stderr, err)
 		}
@@ -428,7 +464,7 @@ func runScanLike(args []string, stdout, stderr io.Writer, ad string) int {
 	if *quiet {
 		fmt.Fprintln(stdout, "RESULT: "+strings.ToUpper(decision))
 	} else {
-		report.Text(stdout, version, base, *blockAt, res, rows)
+		report.TextWith(stdout, version, base, *blockAt, res, rows, report.Policy{Ignore: ign, Mode: *mode, Today: today})
 	}
 	switch decision {
 	case "fail":
@@ -467,6 +503,9 @@ func runGate(args []string, stdout, stderr io.Writer) int {
 	base, err := api.ValidateBase(*apiBase)
 	if err != nil {
 		return gateFail(err)
+	}
+	if _, err := os.Stat(ignore.DefaultFile); err == nil {
+		fmt.Fprintf(stderr, "cdgate: note: %s is applied by scan, image, rootfs and sbom, not by gate\n", ignore.DefaultFile)
 	}
 	tool, findings, meta, err := gate.Read(pos[0])
 	if err != nil {
