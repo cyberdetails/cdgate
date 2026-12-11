@@ -435,12 +435,11 @@ do not upgrade). `no_known_vulnerabilities` means none known, not "safe".
 
 | | Package queries | Triage requests |
 |---|---|---|
-| Anonymous, per IP address | 60 per hour | 120 per hour |
+| Anonymous, per IP address | 100 per hour | 120 per hour |
 | With a free API key, per key | 1,000 per hour (default) | 2,000 per hour (default) |
 
-Need more? Write to the address on
-[cyberdetails.org/access](https://cyberdetails.org/access) for a **free**
-key; no account and no company name are needed. Send it in the `CD-API-KEY`
+Need more? Write to contact [at] cyberdetails.org for a **free** key; no
+account and no company name are needed. Send it in the `CD-API-KEY`
 header, or set `CD_API_KEY` for both tools. A key is counted on its own,
 without the IP limit, so a shared CI runner does not use up its neighbours'
 quota.
@@ -452,7 +451,7 @@ quota.
 | 401 | the API key is invalid or revoked (the same answer for every case; a bad key never falls back to the anonymous limit) | exit 2 |
 | 413 | one request touches too many advisories or archive records | send fewer packages or CVEs per request |
 | 422 | the body does not match the schema; only the location of the error is returned, and a field name the schema does not know is shown as `<unknown field>` | exit 2 |
-| 429 | hourly limit reached, or too many invalid API keys from one address (20 an hour); `Retry-After` says when | up to 3 attempts in total (each wait capped at 30 s), then exit 2 |
+| 429 | hourly limit reached, or too many invalid API keys from one address (20 an hour); `Retry-After` is the number of seconds until the next request is accepted (the window slides: the oldest request in the last hour drops out) | up to 3 attempts in total (each wait capped at 30 s), then exit 2 |
 | 503 | the query timed out, the key could not be checked, the package data is not ready, or the endpoint is not enabled yet | up to 3 attempts in total, then exit 2 |
 
 ## Accuracy
