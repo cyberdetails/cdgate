@@ -110,7 +110,7 @@ line in different places:
 | Command | Sent to CyberDetails | Never sent |
 |---|---|---|
 | `cd_sca_gate.py`, `cdgate gate` | CVE identifiers and the policy | package names, versions, paths, repository and image names; findings without a CVE (`GHSA-…`, `GO-…`) |
-| `cdgate scan`, `image`, `rootfs`, `sbom` | for each package: ecosystem, name, version. RPM packages add the architecture; Red Hat and CentOS images add the image's content sets and container NVR; RapidFort images add the binary package names of a source package | file paths, repository, image or host names, the names of your own projects (workspace crates, .NET projects, SBOM root components: counted and reported as "not sent"), SHA-1 digests of Java archives |
+| `cdgate scan`, `image`, `rootfs`, `sbom` | for each package: ecosystem, name, version. RPM packages add the architecture; Red Hat and CentOS images add the image's content sets and container NVR; RapidFort images add the binary package names of a source package | file paths, repository, image or host names, the names of your own projects (workspace crates, .NET projects, the uv project, its workspace members and packages from a path, git or URL source, SBOM root components: counted and reported as "not sent"), SHA-1 digests of Java archives |
 
 On the server:
 
@@ -133,7 +133,7 @@ On the server:
 | Ecosystem | Files |
 |---|---|
 | npm | `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml` |
-| PyPI | `requirements.txt` and `requirements.lock` (rye, `uv pip compile`; pinned `==` / `===` lines only), `Pipfile.lock`, `poetry.lock` |
+| PyPI | `requirements.txt` and `requirements.lock` (rye, `uv pip compile`; pinned `==` / `===` lines only), `Pipfile.lock`, `poetry.lock`, `uv.lock` |
 | Go | `go.mod` |
 | crates.io | `Cargo.lock` |
 | Packagist | `composer.lock` |

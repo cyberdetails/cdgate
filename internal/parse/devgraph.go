@@ -18,6 +18,7 @@ import (
 	"io"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -627,6 +628,126 @@ func parsePoetryLock(r io.Reader, opt Options) ([]model.Package, error) {
 		}
 		if p, ok := pkg(n.name, n.version, false); ok {
 			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// --- uv.lock -------------------------------------------------------------------
+//
+// Trivy's pkg/dependency/parser/python/uv (v0.76.2, same BurntSushi/toml
+// version): the types below are its types, so a file Trivy cannot decode is
+// an error here too. A package is a production dependency when it is
+// reachable from the root package (source editable or virtual ".") or a
+// workspace member by following `dependencies` and `optional-dependencies`;
+// `dev-dependencies` groups are not followed. Packages are joined by name,
+// the last of a name winning, as Trivy's map does.
+
+type uvDeps []struct {
+	Name string `toml:"name"`
+}
+
+type uvPackage struct {
+	Name    string `toml:"name"`
+	Version string `toml:"version"`
+	Source  struct {
+		Editable string `toml:"editable"`
+		Virtual  string `toml:"virtual"`
+	} `toml:"source"`
+	Dependencies         uvDeps            `toml:"dependencies"`
+	DevDependencies      map[string]uvDeps `toml:"dev-dependencies"`
+	OptionalDependencies map[string]uvDeps `toml:"optional-dependencies"`
+}
+
+func (p uvPackage) nonDevDeps() []string {
+	out := []string{}
+	for _, d := range p.Dependencies {
+		out = append(out, d.Name)
+	}
+	for _, g := range p.OptionalDependencies {
+		for _, d := range g {
+			out = append(out, d.Name)
+		}
+	}
+	return out
+}
+
+func parseUvLock(r io.Reader, opt Options) ([]model.Package, error) {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	var lock struct {
+		Manifest struct {
+			Members []string `toml:"members"`
+		} `toml:"manifest"`
+		Packages []uvPackage `toml:"package"`
+	}
+	if _, err := toml.NewDecoder(bytes.NewReader(data)).Decode(&lock); err != nil {
+		return nil, fmt.Errorf("uv.lock: %w", err)
+	}
+	// The source kind (registry, editable, directory, path, git, url, virtual)
+	// is read separately: a map never fails to decode, so errors stay Trivy's.
+	var sources struct {
+		Packages []struct {
+			Source map[string]any `toml:"source"`
+		} `toml:"package"`
+	}
+	if _, err := toml.NewDecoder(bytes.NewReader(data)).Decode(&sources); err != nil ||
+		len(sources.Packages) != len(lock.Packages) {
+		return nil, fmt.Errorf("uv.lock: package sources unreadable")
+	}
+
+	root := ""
+	members := map[string]bool{}
+	for _, p := range lock.Packages {
+		switch {
+		case p.Source.Editable == "." || p.Source.Virtual == ".":
+			if root != "" {
+				return nil, fmt.Errorf("uv.lock: more than one root package")
+			}
+			root = p.Name
+		case slices.Contains(lock.Manifest.Members, p.Name):
+			members[p.Name] = true
+		}
+	}
+	byName := map[string]uvPackage{}
+	for _, p := range lock.Packages {
+		byName[p.Name] = p
+	}
+	prod := map[string]bool{}
+	var walk func(name string)
+	walk = func(name string) {
+		p, ok := byName[name]
+		if prod[name] || !ok {
+			return
+		}
+		prod[name] = true
+		for _, d := range p.nonDevDeps() {
+			walk(d)
+		}
+	}
+	if root != "" {
+		walk(root)
+	}
+	for m := range members {
+		walk(m)
+	}
+
+	var out []model.Package
+	for i, p := range lock.Packages {
+		if !prod[p.Name] && !opt.IncludeDev {
+			continue
+		}
+		_, registry := sources.Packages[i].Source["registry"].(string)
+		if p.Name == root || members[p.Name] || !registry {
+			// The project itself, a workspace member, or a package from a path,
+			// directory, git or URL source: its name is not sent.
+			countLocal(opt)
+			continue
+		}
+		if q, ok := pkg(p.Name, p.Version, false); ok {
+			out = append(out, q)
 		}
 	}
 	return out, nil

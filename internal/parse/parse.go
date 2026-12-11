@@ -72,6 +72,7 @@ var byName = map[string]Kind{
 	"requirements.lock":           {"requirements.lock", "PyPI", parseRequirements}, // rye, `uv pip compile -o`
 	"Pipfile.lock":                {"Pipfile.lock", "PyPI", parsePipfileLock},
 	"poetry.lock":                 {"poetry.lock", "PyPI", parsePoetryLock},
+	"uv.lock":                     {"uv.lock", "PyPI", parseUvLock},
 	"go.mod":                      {"go.mod", "Go", parseGoMod},
 	"Cargo.lock":                  {"Cargo.lock", "crates.io", parseCargoLock},
 	"composer.lock":               {"composer.lock", "Packagist", parseComposerLock},
@@ -90,7 +91,7 @@ var unsupported = map[string]string{
 	"build.gradle":     "Gradle build file: generate gradle.lockfile (`gradle dependencies --write-locks`)",
 	"build.gradle.kts": "Gradle build file: generate gradle.lockfile (`gradle dependencies --write-locks`)",
 	"Pipfile":          "Pipfile without Pipfile.lock: run `pipenv lock`",
-	"pyproject.toml":   "pyproject.toml without a lockfile (poetry.lock / requirements.txt)",
+	"pyproject.toml":   "pyproject.toml without a lockfile (poetry.lock / uv.lock / requirements.txt)",
 	"Gemfile":          "Gemfile without Gemfile.lock: run `bundle lock`",
 	"composer.json":    "composer.json without composer.lock: run `composer update --lock`",
 	"Cargo.toml":       "Cargo.toml without Cargo.lock: run `cargo generate-lockfile`",

@@ -88,6 +88,150 @@ func TestPoetryLock(t *testing.T) {
 	eq(t, run(t, "poetry.lock", body, Options{}), []string{"django@3.2.0"})
 }
 
+// Shaped like uv 0.9 output; the rules were checked against `trivy fs` v0.76.2
+// on lockfiles written by uv 0.4.30, 0.6.17 and 0.9.9.
+const uvLock = `version = 1
+revision = 3
+requires-python = ">=3.10"
+
+[manifest]
+members = ["app", "member"]
+
+[[package]]
+name = "app"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "flask" },
+    { name = "member" },
+    { name = "mylib" },
+    { name = "six" },
+]
+
+[package.optional-dependencies]
+server = [
+    { name = "uvicorn", version = "0.29.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "uvicorn", version = "0.30.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+]
+
+[package.dev-dependencies]
+dev = [{ name = "pytest" }, { name = "plain" }]
+
+[[package]]
+name = "flask"
+version = "3.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [{ name = "werkzeug" }, { name = "ghost" }]
+sdist = { url = "https://files.example/flask-3.0.0.tar.gz", hash = "sha256:00", size = 674000, upload-time = "2023-09-30T14:36:12Z" }
+
+[[package]]
+name = "member"
+version = "1.0.0"
+source = { editable = "packages/member" }
+dependencies = [{ name = "attrs" }]
+
+[[package]]
+name = "attrs"
+version = "23.2.0"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "mylib"
+version = "0.0.1"
+source = { editable = "libs/mylib" }
+
+[[package]]
+name = "plain"
+version = "0.0.2"
+source = { directory = "libs/plain" }
+
+[[package]]
+name = "pytest"
+version = "8.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [{ name = "pluggy" }]
+
+[[package]]
+name = "pluggy"
+version = "1.4.0"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "six"
+version = "1.16.0"
+source = { git = "https://github.com/benjaminp/six?rev=1.16.0#65486e43" }
+
+[[package]]
+name = "uvicorn"
+version = "0.29.0"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "uvicorn"
+version = "0.30.0"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "werkzeug"
+version = "3.0.1"
+source = { registry = "https://pypi.org/simple" }
+`
+
+func TestUvLock(t *testing.T) {
+	local := 0
+	// Production: reachable from the root and the members through dependencies
+	// and optional-dependencies; dev-dependencies groups are not followed.
+	eq(t, run(t, "uv.lock", uvLock, Options{LocalProjects: &local}),
+		[]string{"flask@3.0.0", "attrs@23.2.0", "uvicorn@0.29.0", "uvicorn@0.30.0", "werkzeug@3.0.1"})
+	if local != 4 { // app, member, mylib (editable), six (git); plain is dev-only
+		t.Fatalf("local projects not sent: %d, want 4", local)
+	}
+	local = 0
+	eq(t, run(t, "uv.lock", uvLock, Options{IncludeDev: true, LocalProjects: &local}),
+		[]string{"flask@3.0.0", "attrs@23.2.0", "pytest@8.0.0", "pluggy@1.4.0", "uvicorn@0.29.0", "uvicorn@0.30.0",
+			"werkzeug@3.0.1"})
+	if local != 5 {
+		t.Fatalf("local projects not sent: %d, want 5", local)
+	}
+	// A workspace whose root is not a package: the members are the entry points, and a member is
+	// never sent, whatever its source.
+	local = 0
+	ws := "version = 1\n[manifest]\nmembers = [\"m\"]\n[[package]]\nname = \"m\"\nversion = \"1.0\"\n" +
+		"source = { registry = \"r\" }\ndependencies = [{ name = \"x\" }]\n" +
+		"[[package]]\nname = \"x\"\nversion = \"1.0\"\nsource = { registry = \"r\" }\n"
+	eq(t, run(t, "uv.lock", ws, Options{LocalProjects: &local}), []string{"x@1.0"})
+	if local != 1 {
+		t.Fatalf("local projects not sent: %d, want 1", local)
+	}
+	// Without a root or a member nothing is production; Trivy's map keeps the last package of a name.
+	noRoot := "version = 1\n[[package]]\nname = \"x\"\nversion = \"1.0\"\nsource = { registry = \"r\" }\n"
+	eq(t, run(t, "uv.lock", noRoot, Options{}), []string{})
+	eq(t, run(t, "uv.lock", noRoot, Options{IncludeDev: true}), []string{"x@1.0"})
+	dup := "version = 1\n[[package]]\nname = \"app\"\nversion = \"0\"\nsource = { editable = \".\" }\n" +
+		"dependencies = [{ name = \"x\" }]\n[[package]]\nname = \"x\"\nversion = \"1.0\"\nsource = { registry = \"r\" }\n" +
+		"dependencies = [{ name = \"y\" }]\n[[package]]\nname = \"x\"\nversion = \"2.0\"\nsource = { registry = \"r\" }\n" +
+		"[[package]]\nname = \"y\"\nversion = \"3.0\"\nsource = { registry = \"r\" }\n"
+	eq(t, run(t, "uv.lock", dup, Options{}), []string{"x@1.0", "x@2.0"})
+	// Keys match fields as BurntSushi matches them (Trivy reads `Source = { Virtual = "." }` as the root).
+	folded := "version = 1\n[[package]]\nname = \"app\"\nversion = \"0\"\nSource = { Virtual = \".\" }\n" +
+		"dependencies = [{ name = \"x\" }]\n[[package]]\nName = \"x\"\nVersion = \"1.0\"\nsource = { registry = \"r\" }\n"
+	eq(t, run(t, "uv.lock", folded, Options{}), []string{"x@1.0"})
+	k, _ := Lookup("uv.lock")
+	for name, bad := range map[string]string{
+		"two roots": "version = 1\n[[package]]\nname = \"a\"\nversion = \"1\"\nsource = { virtual = \".\" }\n" +
+			"[[package]]\nname = \"b\"\nversion = \"1\"\nsource = { editable = \".\" }\n",
+		"source string":  "version = 1\n[[package]]\nname = \"a\"\nversion = \"1\"\nsource = \"registry+https://pypi.org/simple\"\n",
+		"version int":    "version = 1\n[[package]]\nname = \"a\"\nversion = 1\nsource = { registry = \"r\" }\n",
+		"deps not array": "version = 1\n[[package]]\nname = \"a\"\nversion = \"1\"\nsource = { registry = \"r\" }\ndependencies = \"b\"\n",
+	} {
+		if _, err := k.Parse(strings.NewReader(bad), Options{IncludeDev: true}); err == nil {
+			t.Errorf("%s: read, want an error (Trivy cannot decode it either)", name)
+		}
+	}
+	// A dev-dependencies value that is not a table is left empty by the decoder, as in Trivy.
+	eq(t, run(t, "uv.lock", noRoot+"dev-dependencies = \"y\"\n", Options{IncludeDev: true}), []string{"x@1.0"})
+}
+
 func TestCargoLock(t *testing.T) {
 	body := "version = 3\n\n[[package]]\nname = \"myapp\"\nversion = \"0.1.0\"\n\n" +
 		"[[package]]\nname = \"serde\"\nversion = \"1.0.100\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n"
