@@ -79,7 +79,11 @@ func TestRequirementsLock(t *testing.T) {
 func TestPipfileLock(t *testing.T) {
 	body := `{"default":{"requests":{"version":"==2.25.0"},"gitdep":{"git":"x"}},"develop":{"pytest":{"version":"==7.0.0"}}}`
 	eq(t, run(t, "Pipfile.lock", body, Options{}), []string{"requests@2.25.0"})
-	eq(t, run(t, "Pipfile.lock", body, Options{IncludeDev: true}), []string{"requests@2.25.0", "pytest@7.0.0"})
+	local := 0
+	eq(t, run(t, "Pipfile.lock", body, Options{IncludeDev: true, LocalProjects: &local}), []string{"requests@2.25.0", "pytest@7.0.0"})
+	if local != 1 { // the git dependency: no version, not sent
+		t.Fatalf("local projects not sent: %d, want 1", local)
+	}
 }
 
 func TestPoetryLock(t *testing.T) {
@@ -249,8 +253,16 @@ func TestGoMod(t *testing.T) {
 }
 
 func TestComposerLock(t *testing.T) {
-	body := `{"packages":[{"name":"symfony/http-kernel","version":"v5.4.0"}],"packages-dev":[{"name":"phpunit/phpunit","version":"9.5.0"}]}`
-	eq(t, run(t, "composer.lock", body, Options{}), []string{"symfony/http-kernel@v5.4.0"})
+	body := `{"packages":[{"name":"symfony/http-kernel","version":"v5.4.0","dist":{"type":"zip"}},` +
+		`{"name":"acme/lib","version":"1.2.0","dist":{"type":"path","url":"lib/acme-lib"}},{"name":"odd/dist","version":"1.0.0","dist":"x"}],` +
+		`"packages-dev":[{"name":"phpunit/phpunit","version":"9.5.0"}]}`
+	local := 0
+	// A path repository package is the user's own code: counted, not sent. A dist of another shape
+	// does not fail the file (it was not read before).
+	eq(t, run(t, "composer.lock", body, Options{LocalProjects: &local}), []string{"symfony/http-kernel@v5.4.0", "odd/dist@1.0.0"})
+	if local != 1 {
+		t.Fatalf("local projects not sent: %d, want 1", local)
+	}
 }
 
 func TestGemfileLock(t *testing.T) {
@@ -495,7 +507,13 @@ groups = ["main"]
 func TestGemfileGitAndPathSections(t *testing.T) {
 	body := "GIT\n  remote: https://github.com/x/webpush\n  revision: abc\n  specs:\n    webpush (1.1.0)\n\n" +
 		"PATH\n  remote: ./local\n  specs:\n    local-gem (0.0.1)\n\nGEM\n  specs:\n    rails (7.0.0)\n"
-	eq(t, run(t, "Gemfile.lock", body, Options{}), []string{"webpush@1.1.0", "local-gem@0.0.1", "rails@7.0.0"})
+	// Trivy reports all three; gems from a git or path source can be the user's own projects (the
+	// app's gemspec is `PATH remote: .`): counted, not sent.
+	local := 0
+	eq(t, run(t, "Gemfile.lock", body, Options{LocalProjects: &local}), []string{"rails@7.0.0"})
+	if local != 2 {
+		t.Fatalf("local projects not sent: %d, want 2", local)
+	}
 }
 
 func TestYarnAliasReportsTheRealPackage(t *testing.T) {

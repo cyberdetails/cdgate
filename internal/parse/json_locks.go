@@ -131,7 +131,8 @@ func parsePipfileLock(r io.Reader, opt Options) ([]model.Package, error) {
 		sort.Strings(names)
 		for _, n := range names {
 			v := strings.TrimPrefix(m[n].Version, "==")
-			if v == m[n].Version { // not an exact pin (git/path dependency)
+			if v == m[n].Version { // not an exact pin: a git or path dependency, not sent
+				countLocal(opt)
 				continue
 			}
 			if p, ok := pkg(n, v, false); ok {
@@ -149,8 +150,18 @@ func parsePipfileLock(r io.Reader, opt Options) ([]model.Package, error) {
 // --- composer.lock ---
 
 type composerPkg struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
+	Name    string          `json:"name"`
+	Version string          `json:"version"`
+	Dist    json.RawMessage `json:"dist"` // raw: its shape never fails the file
+}
+
+// local reports a package from a path repository: the user's own code, whose
+// name is not sent (Trivy reports it).
+func (c composerPkg) local() bool {
+	var d struct {
+		Type string `json:"type"`
+	}
+	return json.Unmarshal(c.Dist, &d) == nil && d.Type == "path"
 }
 
 func parseComposerLock(r io.Reader, opt Options) ([]model.Package, error) {
@@ -164,6 +175,10 @@ func parseComposerLock(r io.Reader, opt Options) ([]model.Package, error) {
 	var out []model.Package
 	add := func(ps []composerPkg) {
 		for _, c := range ps {
+			if c.local() {
+				countLocal(opt)
+				continue
+			}
 			if p, ok := pkg(c.Name, c.Version, false); ok {
 				out = append(out, p)
 			}

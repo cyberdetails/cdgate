@@ -170,17 +170,18 @@ func parseGoMod(r io.Reader, _ Options) ([]model.Package, error) {
 
 var gemSpec = regexp.MustCompile(`^    ([A-Za-z0-9_.\-]+) \(([^)\s]+)\)$`)
 
-func parseGemfileLock(r io.Reader, _ Options) ([]model.Package, error) {
+func parseGemfileLock(r io.Reader, opt Options) ([]model.Package, error) {
 	s := lines(r)
 	var out []model.Package
-	inGem, inSpecs := false, false
+	inGem, inSpecs, local := false, false, false
 	for s.Scan() {
 		l := s.Text()
 		switch {
 		case l == "GEM" || l == "GIT" || l == "PATH":
-			// Trivy reads specs from all three: git- and path-sourced gems are
-			// real dependencies too (raindrops, webpush in the lab corpus).
-			inGem, inSpecs = true, false
+			// Trivy reports the specs of all three. Gems from a git or path
+			// source (the app's own gemspec is `PATH remote: .`) can be the
+			// user's own projects: counted, their names are not sent.
+			inGem, inSpecs, local = true, false, l != "GEM"
 			continue
 		case l != "" && l[0] != ' ':
 			inGem, inSpecs = false, false
@@ -200,6 +201,10 @@ func parseGemfileLock(r io.Reader, _ Options) ([]model.Package, error) {
 					v = v[:i]
 					break
 				}
+			}
+			if local {
+				countLocal(opt)
+				continue
 			}
 			if p, ok := pkg(m[1], v, false); ok {
 				out = append(out, p)

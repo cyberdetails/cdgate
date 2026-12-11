@@ -255,7 +255,7 @@ func TextWith(w io.Writer, version, base, blockAt string, res *scan.Result, rows
 		fmt.Fprintln(w, "  They are listed in --json-out; this result is INCOMPLETE, not clean.")
 	}
 	if res.LocalNotSent > 0 {
-		fmt.Fprintf(w, "  NOTE: %d of your own project(s) (Cargo workspace crates, .NET projects, uv projects and their path, git or URL packages, an SBOM's root component) were not sent: their names stay on this machine. "+
+		fmt.Fprintf(w, "  NOTE: %d of your own project(s) (Cargo workspace crates, .NET projects, the uv project and its workspace members, packages from a path, git or URL source, an SBOM's root component) were not sent: their names stay on this machine. "+
 			"Trivy also matches them by name, which matters when a project is a published package.\n", res.LocalNotSent)
 	}
 	fmt.Fprintln(w)
