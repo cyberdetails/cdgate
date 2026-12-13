@@ -60,7 +60,12 @@ func TestOpenRootFS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := keys(r.Metadata()); got != "app/node_modules/lodash/package.json,srv/proc/package.json" {
+	want := "app/node_modules/lodash/package.json,srv/proc/package.json"
+	if os.Geteuid() == 0 {
+		// root reads a mode-0 directory anyway, so it cannot be made unreadable here
+		want = "app/node_modules/lodash/package.json,locked/package.json,srv/proc/package.json"
+	}
+	if got := keys(r.Metadata()); got != want {
 		t.Errorf("metadata %s", got)
 	}
 	if got := keys(r.GoBinaries()); got != "usr/bin/tool" {

@@ -21,6 +21,7 @@ func FuzzParsers(f *testing.F) {
 		`{"default":{"a":{"version":"==1"}}}`, "", "{", "\x00\x01",
 		`{"runtimeTarget":{"name":"t"},"targets":{"t":{"a/1":{"runtime":{}}}},"libraries":{"a/1":{"type":"package"}}}`,
 		`<Project><ItemGroup><PackageVersion Include="a" Version="1"/></ItemGroup></Project>`,
+		`{"workspaces":{"":{"dependencies":{"a":"1",},},},"packages":{"a":["a@1.0.0","",{"dependencies":{"b":"1"}},"s"],"a/b":["b@1.0.0"]}} // c`,
 	}
 	for _, s := range seeds {
 		f.Add([]byte(s))
@@ -29,6 +30,7 @@ func FuzzParsers(f *testing.F) {
 		local := 0
 		for _, k := range byName {
 			_, _ = k.Parse(bytes.NewReader(data), Options{IncludeDev: true, LocalProjects: &local})
+			_, _ = k.Parse(bytes.NewReader(data), Options{LocalProjects: &local})
 		}
 		// suffix-matched kinds are not in byName
 		_, _ = parseDepsJSON(bytes.NewReader(data), Options{LocalProjects: &local})

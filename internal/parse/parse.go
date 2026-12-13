@@ -68,6 +68,7 @@ var byName = map[string]Kind{
 	"npm-shrinkwrap.json":         {"npm-shrinkwrap.json", "npm", parseNpmLock},
 	"yarn.lock":                   {"yarn.lock", "npm", parseYarnLock},
 	"pnpm-lock.yaml":              {"pnpm-lock.yaml", "npm", parsePnpmLock},
+	"bun.lock":                    {"bun.lock", "npm", parseBunLock},
 	"requirements.txt":            {"requirements.txt", "PyPI", parseRequirements},
 	"requirements.lock":           {"requirements.lock", "PyPI", parseRequirements}, // rye, `uv pip compile -o`
 	"Pipfile.lock":                {"Pipfile.lock", "PyPI", parsePipfileLock},
@@ -95,6 +96,7 @@ var unsupported = map[string]string{
 	"Gemfile":          "Gemfile without Gemfile.lock: run `bundle lock`",
 	"composer.json":    "composer.json without composer.lock: run `composer update --lock`",
 	"Cargo.toml":       "Cargo.toml without Cargo.lock: run `cargo generate-lockfile`",
+	"bun.lockb":        "bun.lockb is bun's binary lockfile: run `bun install --save-text-lockfile` to write bun.lock",
 }
 
 // Lookup returns the parser for a file name (base name only).

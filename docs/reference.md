@@ -110,7 +110,7 @@ line in different places:
 | Command | Sent to CyberDetails | Never sent |
 |---|---|---|
 | `cd_sca_gate.py`, `cdgate gate` | CVE identifiers and the policy | package names, versions, paths, repository and image names; findings without a CVE (`GHSA-…`, `GO-…`) |
-| `cdgate scan`, `image`, `rootfs`, `sbom` | for each package: ecosystem, name, version. RPM packages add the architecture; Red Hat and CentOS images add the image's content sets and container NVR; RapidFort images add the binary package names of a source package | file paths, repository, image or host names, the names of your own projects (workspace crates, .NET projects, the uv project and its workspace members, packages from a path, git or URL source (uv, Bundler `GIT`/`PATH` gems, Composer path repositories, Pipenv git/path entries), SBOM root components: counted and reported as "not sent"), SHA-1 digests of Java archives |
+| `cdgate scan`, `image`, `rootfs`, `sbom` | for each package: ecosystem, name, version. RPM packages add the architecture; Red Hat and CentOS images add the image's content sets and container NVR; RapidFort images add the binary package names of a source package | file paths, repository, image or host names, the names of your own projects (workspace crates, .NET projects, the uv project and its workspace members, packages from a path, git or URL source (uv, Bundler `GIT`/`PATH` gems, Composer path repositories, Pipenv git/path entries), bun workspace members and file/link/git/tarball packages, SBOM root components: counted and reported as "not sent"), SHA-1 digests of Java archives |
 
 On the server:
 
@@ -132,7 +132,7 @@ On the server:
 
 | Ecosystem | Files |
 |---|---|
-| npm | `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml` |
+| npm | `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock` |
 | PyPI | `requirements.txt` and `requirements.lock` (rye, `uv pip compile`; pinned `==` / `===` lines only), `Pipfile.lock`, `poetry.lock`, `uv.lock` |
 | Go | `go.mod` |
 | crates.io | `Cargo.lock` |
@@ -149,8 +149,19 @@ advisories as well as GitHub's; Trivy does not read the Drupal ones.
 Found but **not analysed**, and reported as such (never a silent pass):
 `pom.xml` (needs dependency resolution; use a CycloneDX SBOM or a
 `gradle.lockfile`), `build.gradle(.kts)`, `Pipfile`, `pyproject.toml`,
-`Gemfile`, `composer.json` and `Cargo.toml` without their lockfile.
+`Gemfile`, `composer.json` and `Cargo.toml` without their lockfile, and bun's
+binary `bun.lockb`.
 Development-only dependencies are skipped unless `--include-dev` is given.
+
+`bun.lock` is accepted or refused by the same rules as Trivy (measured against
+`trivy fs`), but its packages are read from each entry's own `name@version`:
+Trivy reports a nested copy as `express/debug` with version `debug@2.6.9`, and
+an alias under the alias name. Without `--include-dev`, a package is kept when
+bun's own resolution reaches it from a workspace's production dependencies or
+when Trivy keeps it, so the list is never shorter than Trivy's (measured against
+what `bun install --production` put on disk: nothing missed). Workspace members
+and `file:`, `link:`, git and tarball packages are counted, not sent. The binary
+`bun.lockb` is reported as not analysed.
 
 ### Container images and root filesystems (`cdgate image`, `cdgate rootfs`)
 

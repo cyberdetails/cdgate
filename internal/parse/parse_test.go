@@ -529,3 +529,120 @@ func TestYarnAliasReportsTheRealPackage(t *testing.T) {
 	// esbuild-wasm is reached from a prod root through the alias edge.
 	eq(t, names(ps), []string{"esbuild-wasm@0.23.0", "tool@1.0.0"})
 }
+
+// A bun 1.4 lockfile, cut down from a real one (measured 2026-12-13): comments and
+// trailing commas, a workspace member, an alias, nested copies, file and tarball packages.
+const bunLock = `{
+  // bun writes JSONC
+  "lockfileVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "app",
+      "dependencies": { "express": "4.17.1", "my-lodash": "npm:lodash@4.17.15", "locallib": "file:../locallib",
+        "left-pad": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz", },
+      "devDependencies": { "debug": "4.3.4", },
+      "optionalDependencies": { "fsevents": "2.3.2", },
+    },
+    "packages/y": { "name": "@acme/y", "version": "0.3.0", "dependencies": { "semver": "5.7.1", }, },
+  },
+  "packages": {
+    "@acme/y": ["@acme/y@workspace:packages/y"],
+    "debug": ["debug@4.3.4", "", { "dependencies": { "ms": "2.1.2" } }, "sha512-x"],
+    "express": ["express@4.17.1", "", { "dependencies": { "debug": "2.6.9" } }, "sha512-x"],
+    "express/debug": ["debug@2.6.9", "", { "dependencies": { "ms": "2.0.0" } }, "sha512-x"],
+    "express/debug/ms": ["ms@2.0.0", "", {}, "sha512-x"],
+    "fsevents": ["fsevents@2.3.2", "", { "os": "darwin" }, "sha512-x"],
+    "left-pad": ["left-pad@https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz", {}, "sha512-x"],
+    "locallib": ["locallib@file:../locallib", { "dependencies": { "ms": "2.0.0" } }],
+    "ms": ["ms@2.1.2", "", {}, "sha512-x"],
+    "my-lodash": ["lodash@4.17.15", "", {}, "sha512-x"],
+    "@acme/y/semver": ["semver@5.7.1", "", {}, "sha512-x"],
+  },
+}
+`
+
+func TestBunLock(t *testing.T) {
+	local := 0
+	eq(t, run(t, "bun.lock", bunLock, Options{IncludeDev: true, LocalProjects: &local}), []string{
+		"semver@5.7.1", "debug@4.3.4", "express@4.17.1", "debug@2.6.9", "ms@2.0.0", "fsevents@2.3.2", "ms@2.1.2",
+		"lodash@4.17.15"})
+	if local != 3 { // @acme/y (workspace), left-pad (tarball), locallib (file)
+		t.Fatalf("local packages not sent: %d, want 3", local)
+	}
+	// Production: bun's resolution from each workspace (express/debug, express/debug/ms, @acme/y/semver),
+	// plus what Trivy's walk by plain names marks (debug@4.3.4 and ms@2.1.2: a superset, never fewer).
+	eq(t, run(t, "bun.lock", bunLock, Options{}), []string{
+		"semver@5.7.1", "debug@4.3.4", "express@4.17.1", "debug@2.6.9", "ms@2.0.0", "fsevents@2.3.2", "ms@2.1.2",
+		"lodash@4.17.15"})
+	devOnly := `{"workspaces":{"":{"devDependencies":{"jest":"1"}}},"packages":{"jest":["jest@29.0.0","",{},"s"]}}`
+	eq(t, run(t, "bun.lock", devOnly, Options{}), []string{})
+	eq(t, run(t, "bun.lock", devOnly, Options{IncludeDev: true}), []string{"jest@29.0.0"})
+	// bun also installs a package's optional and peer dependencies (Trivy follows `dependencies` only).
+	optPeer := `{"workspaces":{"":{"dependencies":{"p":"1"},"devDependencies":{"q":"1","r":"1"}}},"packages":{` +
+		`"p":["p@1.0.0","",{"optionalDependencies":{"q":"1"},"peerDependencies":{"r":"1"}},"s"],` +
+		`"q":["q@1.0.0","",{},"s"],"r":["r@1.0.0","",{},"s"],"x":["x@1.0.0","",{},"s"]}}`
+	eq(t, run(t, "bun.lock", optPeer, Options{}), []string{"p@1.0.0", "q@1.0.0", "r@1.0.0"})
+
+	// encoding/json/v2's rules, as measured against trivy v0.76.2.
+	ok := map[string]string{
+		"null top":         `null`,
+		"null id":          `{"packages":{"a":[null]}}`,
+		"one element":      `{"packages":{"a":["a@1.0.0"]}}`,
+		"five elements":    `{"packages":{"a":["a@1.0.0","",{},"s",7]}}`,
+		"null meta":        `{"packages":{"a":["a@1.0.0",null]}}`,
+		"lv -0":            `{"lockfileVersion":-0}`,
+		"lv int64 max":     `{"lockfileVersion":9223372036854775807}`,
+		"tiny number":      `{"packages":{"a":["a@1.0.0","",{"n":1e-400},"s"]}}`,
+		"1e400 elsewhere":  `{"zzz":1e400,"packages":{"a":["a@1.0.0","",{},1e400]}}`,
+		"case variant":     `{"packages":{},"PACKAGES":{}}`,
+		"comment utf8":     "// \xff\n{}",
+		"unclosed block":   `{} /* x`,
+		"slash in comment": `/* a/b */{}`,
+		"surrogate pair":   `{"packages":{"a":["a@1.0.0😀"]}}`,
+		"depth 10000":      `{"x":` + strings.Repeat("[", 9999) + strings.Repeat("]", 9999) + `}`,
+		"null dep value":   `{"workspaces":{"":{"dependencies":{"a":null}}}}`,
+	}
+	for name, text := range ok {
+		if _, err := run2("bun.lock", text); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	bad := map[string]string{
+		"duplicate":       `{"packages":{},"packages":{}}`,
+		"duplicate deep":  `{"zzz":{"q":1,"q":2}}`,
+		"escaped dup":     `{"packages":{"a":["a@1"],"a":["a@2"]}}`,
+		"invalid utf8":    "{\"zzz\":\"\xff\"}",
+		"lone surrogate":  `{"packages":{"a":["a@1\ude00"]}}`,
+		"trailing data":   `{} x`,
+		"bom":             "\ufeff{}",
+		"lv float":        `{"lockfileVersion":1.0}`,
+		"lv overflow":     `{"lockfileVersion":9223372036854775808}`,
+		"lv bool":         `{"lockfileVersion":true}`,
+		"big meta number": `{"packages":{"a":["a@1.0.0","",{"n":` + strings.Repeat("9", 400) + `},"s"]}}`,
+		"pkg null":        `{"packages":{"a":null}}`,
+		"pkg empty":       `{"packages":{"a":[]}}`,
+		"pkg object":      `{"packages":{"a":{}}}`,
+		"id number":       `{"packages":{"a":[1]}}`,
+		"meta string":     `{"packages":{"a":["a@1.0.0","x"]}}`,
+		"meta 4th string": `{"packages":{"a":["a@1.0.0","","x","s"]}}`,
+		"ws string":       `{"workspaces":{"":"x"}}`,
+		"ws name number":  `{"workspaces":{"":{"name":1}}}`,
+		"ws dep object":   `{"workspaces":{"":{"peerDependencies":{"a":{}}}}}`,
+		"depth 10001":     `{"x":` + strings.Repeat("[", 10000) + strings.Repeat("]", 10000) + `}`,
+		"vertical tab":    "{\"packages\":\v{}}",
+		"lone slash":      `{} /`,
+		"NaN":             `{"zzz":NaN}`,
+		"array top":       `[]`,
+		"raw control":     "{\"zzz\":\"\x01\"}",
+	}
+	for name, text := range bad {
+		if _, err := run2("bun.lock", text); err == nil {
+			t.Errorf("%s: read, want an error", name)
+		}
+	}
+}
+
+func run2(file, body string) ([]model.Package, error) {
+	k, _ := Lookup(file)
+	return k.Parse(strings.NewReader(body), Options{IncludeDev: true})
+}
